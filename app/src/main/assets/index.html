@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Conversor 4–20 mA</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #0f172a; color: #f1f5f9; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px 18px; }
+    main { max-width: 560px; margin: auto; }
+    h1 { margin: 0; font-size: 1.45rem; }
+    .muted, label { color: #94a3b8; }
+    .card { margin-top: 20px; padding: 18px; border: 1px solid #334155; border-radius: 16px; background: #172033; }
+    .result { display: flex; justify-content: space-between; gap: 12px; }
+    .value { font-size: 1.55rem; font-weight: 700; }
+    .accent { color: #38bdf8; }
+    .field { display: grid; gap: 7px; margin-top: 18px; }
+    input, button { min-height: 46px; border: 1px solid #475569; border-radius: 10px; padding: 10px 12px; color: #f8fafc; background: #0f172a; font: inherit; }
+    input[type="range"] { width: 100%; accent-color: #0284c7; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    button { cursor: pointer; background: #1e293b; }
+    .mode { width: 100%; margin-top: 16px; }
+    .note { line-height: 1.5; font-size: .88rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Conversor 4–20 mA</h1>
+  <p class="muted">Conversão de corrente para variável de processo</p>
+  <section class="card" aria-live="polite">
+    <div class="result">
+      <div><div class="muted">Corrente</div><div class="value accent" id="currentResult">12,00 mA</div></div>
+      <div style="text-align:right"><div class="muted">Variável</div><div class="value" id="processResult">5,000 bar</div></div>
+    </div>
+    <p class="muted" id="details">50,0% da faixa · 3,00 V em 250 Ω</p>
+  </section>
+  <section class="card">
+    <label for="current">Corrente de entrada (mA)</label>
+    <input id="current" type="range" min="4" max="20" step="0.01" value="12">
+    <div class="grid" style="margin-top:12px">
+      <button type="button" data-current="4">4 mA</button>
+      <button type="button" data-current="12">12 mA</button>
+      <button type="button" data-current="20">20 mA</button>
+      <button type="button" id="mode">Linear</button>
+    </div>
+  </section>
+  <section class="card">
+    <div class="grid">
+      <div class="field"><label for="rangeMin">Escala mínima</label><input id="rangeMin" type="number" step="any" value="0"></div>
+      <div class="field"><label for="rangeMax">Escala máxima</label><input id="rangeMax" type="number" step="any" value="10"></div>
+    </div>
+    <div class="field"><label for="unit">Unidade</label><input id="unit" type="text" maxlength="12" value="bar"></div>
+  </section>
+  <p class="muted note">O widget da tela inicial acompanha a corrente, a escala e o modo selecionados.</p>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const numberFormat = (value, digits) => new Intl.NumberFormat('pt-BR', {
+    minimumFractionDigits: digits, maximumFractionDigits: digits
+  }).format(value);
+  const state = { currentMa: 12, rangeMin: 0, rangeMax: 10, unit: 'bar', squareRoot: false };
+
+  function render(save = true) {
+    const fraction = Math.max(0, Math.min(1, (state.currentMa - 4) / 16));
+    const output = state.squareRoot ? Math.sqrt(fraction) : fraction;
+    const process = state.rangeMin + output * (state.rangeMax - state.rangeMin);
+    byId('currentResult').textContent = `${numberFormat(state.currentMa, 2)} mA`;
+    byId('processResult').textContent = `${numberFormat(process, 3)} ${state.unit || ''}`.trim();
+    byId('details').textContent = `${numberFormat(output * 100, 1)}% da faixa · ${numberFormat(state.currentMa * 0.25, 2)} V em 250 Ω`;
+    byId('current').value = state.currentMa;
+    byId('mode').textContent = state.squareRoot ? 'Raiz quadrada' : 'Linear';
+    if (save && window.Android) Android.saveState(state.currentMa, state.rangeMin, state.rangeMax, state.unit, state.squareRoot);
+  }
+
+  function readForm() {
+    const min = Number(byId('rangeMin').value);
+    const max = Number(byId('rangeMax').value);
+    if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
+      byId('rangeMax').setCustomValidity('A escala máxima deve ser maior que a mínima.');
+      byId('rangeMax').reportValidity();
+      return false;
+    }
+    byId('rangeMax').setCustomValidity('');
+    state.rangeMin = min;
+    state.rangeMax = max;
+    state.unit = byId('unit').value.trim().slice(0, 12) || 'bar';
+    return true;
+  }
+
+  byId('current').addEventListener('input', event => { state.currentMa = Number(event.target.value); render(); });
+  document.querySelectorAll('[data-current]').forEach(button => {
+    button.addEventListener('click', () => { state.currentMa = Number(button.dataset.current); render(); });
+  });
+  ['rangeMin', 'rangeMax', 'unit'].forEach(id => {
+    byId(id).addEventListener('change', () => { if (readForm()) render(); });
+  });
+  byId('mode').addEventListener('click', () => { state.squareRoot = !state.squareRoot; render(); });
+  if (window.Android) {
+    try {
+      const saved = JSON.parse(Android.getState());
+      Object.assign(state, saved);
+      byId('rangeMin').value = state.rangeMin;
+      byId('rangeMax').value = state.rangeMax;
+      byId('unit').value = state.unit;
+    } catch (error) {
+      console.error('Não foi possível carregar as configurações salvas.', error);
+    }
+  }
+  render(false);
+</script>
+</body>
+</html>
